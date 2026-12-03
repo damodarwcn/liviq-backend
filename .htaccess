@@ -13,10 +13,11 @@
     # Block direct access to sensitive root files
     RewriteRule ^(\.env|composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml|artisan)$ - [F,L,NC]
 
-    # Route /liviq_backend/ directly to public/index.php
-    RewriteRule ^$ public/index.php [L]
-
-    # Route all other requests under /liviq_backend to Laravel's public/ directory
-    RewriteCond %{REQUEST_URI} !^/liviq_backend/public/
+    # Serve existing files inside public/ directly (e.g., storage, favicon)
+    RewriteCond %{DOCUMENT_ROOT}/liviq_backend/public/$1 -f
     RewriteRule ^(.*)$ public/$1 [L]
+
+    # Route all other requests directly to Laravel's public/index.php
+    RewriteCond %{REQUEST_URI} !^/liviq_backend/public/
+    RewriteRule ^ public/index.php [L]
 </IfModule>
