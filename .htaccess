@@ -1,5 +1,10 @@
 <IfModule mod_rewrite.c>
+    <IfModule mod_negotiation.c>
+        Options -MultiViews -Indexes
+    </IfModule>
+
     RewriteEngine On
+    RewriteBase /liviq_backend/
 
     # Preserve Authorization header for Laravel Sanctum Bearer tokens
     RewriteCond %{HTTP:Authorization} .
@@ -8,7 +13,10 @@
     # Block direct access to sensitive root files
     RewriteRule ^(\.env|composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml|artisan)$ - [F,L,NC]
 
-    # Route all requests under /liviq_backend to Laravel's public/ directory
+    # Route /liviq_backend/ directly to public/index.php
+    RewriteRule ^$ public/index.php [L]
+
+    # Route all other requests under /liviq_backend to Laravel's public/ directory
     RewriteCond %{REQUEST_URI} !^/liviq_backend/public/
     RewriteRule ^(.*)$ public/$1 [L]
 </IfModule>
