@@ -8,10 +8,12 @@ use App\Models\BusinessReport;
 use App\Models\Category;
 use App\Models\Permission;
 use App\Models\Role;
+use App\Models\SiteVisit;
 use App\Models\User;
 use App\Repositories\Contracts\BusinessRepositoryInterface;
 use App\Repositories\Contracts\CategoryRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -27,6 +29,56 @@ class SuperadminService
     public function getModuleDashboardStats(string $module): array
     {
         if ($module === 'business') {
+            $recentUsers = User::whereIn('role', ['business', 'user'])
+                ->latest()
+                ->take(5)
+                ->get(['id', 'name', 'email', 'phone', 'role', 'email_verified_at', 'phone_verified_at', 'is_active', 'created_at'])
+                ->map(fn (User $u) => [
+                    'id' => $u->id,
+                    'name' => $u->name,
+                    'email' => $u->email,
+                    'phone' => $u->phone,
+                    'role' => $u->role,
+                    'email_verified' => ! is_null($u->email_verified_at),
+                    'phone_verified' => ! is_null($u->phone_verified_at),
+                    'is_verified' => ! is_null($u->email_verified_at) || ! is_null($u->phone_verified_at),
+                    'is_active' => $u->is_active,
+                    'created_at' => $u->created_at?->toISOString(),
+                ]);
+
+            $days = 14;
+            $startDate = Carbon::now()->subDays($days - 1)->startOfDay();
+
+            $usersByDay = User::whereIn('role', ['business', 'user'])
+                ->where('created_at', '>=', $startDate)
+                ->selectRaw('DATE(created_at) as d, COUNT(*) as c')
+                ->groupBy('d')
+                ->pluck('c', 'd');
+
+            $businessesByDay = Business::where('created_at', '>=', $startDate)
+                ->selectRaw('DATE(created_at) as d, COUNT(*) as c')
+                ->groupBy('d')
+                ->pluck('c', 'd');
+
+            $visitsByDay = SiteVisit::where('module', 'business')
+                ->where('created_at', '>=', $startDate)
+                ->selectRaw('DATE(created_at) as d, COUNT(*) as c')
+                ->groupBy('d')
+                ->pluck('c', 'd');
+
+            $growthChart = [];
+            for ($i = 0; $i < $days; $i++) {
+                $dateObj = $startDate->copy()->addDays($i);
+                $d = $dateObj->format('Y-m-d');
+                $growthChart[] = [
+                    'date' => $d,
+                    'label' => $dateObj->format('M d'),
+                    'users' => (int) ($usersByDay[$d] ?? 0),
+                    'businesses' => (int) ($businessesByDay[$d] ?? 0),
+                    'visits' => (int) ($visitsByDay[$d] ?? 0),
+                ];
+            }
+
             return [
                 'module' => 'business',
                 'total_businesses' => Business::count(),
@@ -37,6 +89,11 @@ class SuperadminService
                 'pending_reports' => BusinessReport::where('status', 'pending')->count(),
                 'total_categories' => Category::where('module', 'business')->count(),
                 'business_owners' => User::where('role', 'business')->count(),
+                'total_platform_users' => User::whereIn('role', ['business', 'user'])->count(),
+                'today_visits' => SiteVisit::where('module', 'business')->whereDate('created_at', Carbon::today())->count(),
+                'total_visits_30d' => SiteVisit::where('module', 'business')->where('created_at', '>=', Carbon::now()->subDays(30))->count(),
+                'recent_users' => $recentUsers,
+                'growth_chart' => $growthChart,
             ];
         }
 
@@ -90,10 +147,24 @@ class SuperadminService
             ]);
 
             if ($status === 'approved' && $claim->business) {
-                $claim->business->update([
+                $bizUpdate = [
                     'user_id' => $claim->user_id,
                     'is_claimed' => true,
-                ]);
+                    'verification_status' => 'verified',
+                    'verified_at' => now(),
+                    'verified_by' => $admin->id,
+                ];
+                if ($claim->pan_vat_number && empty($claim->business->pan_vat_number)) {
+                    $bizUpdate['pan_vat_number'] = $claim->pan_vat_number;
+                }
+                if ($claim->registration_number && empty($claim->business->registration_number)) {
+                    $bizUpdate['registration_number'] = $claim->registration_number;
+                }
+                $claim->business->update($bizUpdate);
+
+                if ($claim->user && $claim->user->role === 'user') {
+                    $claim->user->update(['role' => 'business']);
+                }
             }
 
             $this->notificationService->notifyUser(

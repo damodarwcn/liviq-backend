@@ -122,15 +122,24 @@ class PublicBusinessController extends Controller
 
     public function claim(Request $request, int $id): JsonResponse
     {
+        $user = auth('sanctum')->user();
+
         $validated = $request->validate([
-            'notes' => ['nullable', 'string', 'max:2000'],
-            'proof_document' => ['nullable'],
+            'claimant_name' => [$user ? 'nullable' : 'required', 'string', 'max:255'],
+            'claimant_email' => [$user ? 'nullable' : 'required', 'email', 'max:255'],
+            'claimant_phone' => [$user ? 'nullable' : 'required', 'string', 'max:30'],
+            'business_role' => ['required', 'string', 'max:100'],
+            'pan_vat_number' => ['nullable', 'string', 'max:80'],
+            'registration_number' => ['nullable', 'string', 'max:80'],
+            'password' => ['nullable', 'string', 'min:8'],
+            'notes' => ['required', 'string', 'max:2000'],
+            'proof_document' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
         ]);
 
-        $claim = $this->businessService->claimBusiness($id, $request->user(), $validated);
+        $claim = $this->businessService->claimBusiness($id, $user, $validated);
 
         return response()->json([
-            'message' => 'Claim request submitted for review.',
+            'message' => 'Claim request submitted for review. Once approved by Superadmin, this business will appear in your dashboard.',
             'data' => $claim,
         ], 201);
     }

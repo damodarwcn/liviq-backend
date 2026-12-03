@@ -10,6 +10,12 @@ class BusinessClaim extends Model
     protected $fillable = [
         'business_id',
         'user_id',
+        'claimant_name',
+        'claimant_email',
+        'claimant_phone',
+        'business_role',
+        'pan_vat_number',
+        'registration_number',
         'status',
         'proof_document',
         'notes',

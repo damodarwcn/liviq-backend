@@ -4,9 +4,13 @@ use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Business\BusinessDashboardController;
 use App\Http\Controllers\Api\V1\Business\PublicBusinessController;
 use App\Http\Controllers\Api\V1\Shared\AddressController;
+use App\Http\Controllers\Api\V1\Shared\ChatbotController;
 use App\Http\Controllers\Api\V1\Shared\CmsController;
 use App\Http\Controllers\Api\V1\Shared\NotificationController;
 use App\Http\Controllers\Api\V1\Shared\SupportTicketController;
+use App\Http\Controllers\Api\V1\Superadmin\AnalyticsController;
+use App\Http\Controllers\Api\V1\Superadmin\GooglePlacesController;
+use App\Http\Controllers\Api\V1\Superadmin\NotificationManagementController;
 use App\Http\Controllers\Api\V1\Superadmin\SuperadminController;
 use Illuminate\Support\Facades\Route;
 
@@ -52,6 +56,8 @@ Route::prefix('shared')->group(function () {
     Route::get('/ratings', [CmsController::class, 'ratings']);
     Route::post('/ratings', [CmsController::class, 'submitRating']);
     Route::get('/settings', [CmsController::class, 'settings']);
+    Route::post('/analytics/track', [AnalyticsController::class, 'track']);
+    Route::post('/chatbot', [ChatbotController::class, 'ask']);
 });
 
 // Authenticated Shared Endpoints (Notifications & Support Tickets)
@@ -73,10 +79,10 @@ Route::prefix('businesses')->group(function () {
 
     Route::post('/{id}/appointments', [PublicBusinessController::class, 'bookAppointment']);
     Route::post('/{id}/report', [PublicBusinessController::class, 'report']);
+    Route::post('/{id}/claim', [PublicBusinessController::class, 'claim']);
 
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('/{id}/reviews', [PublicBusinessController::class, 'submitReview']);
-        Route::post('/{id}/claim', [PublicBusinessController::class, 'claim']);
     });
 });
 
@@ -110,6 +116,8 @@ Route::middleware(['auth:sanctum', 'role:superadmin,staff'])->prefix('superadmin
     Route::get('/businesses', [SuperadminController::class, 'businesses']);
     Route::post('/businesses', [SuperadminController::class, 'storeBusiness']);
     Route::patch('/businesses/{id}/verification', [SuperadminController::class, 'updateVerification']);
+    Route::get('/places/search', [GooglePlacesController::class, 'search']);
+    Route::post('/places/import', [GooglePlacesController::class, 'import']);
 
     Route::get('/claims', [SuperadminController::class, 'claims']);
     Route::patch('/claims/{id}/review', [SuperadminController::class, 'reviewClaim']);
@@ -156,7 +164,9 @@ Route::middleware(['auth:sanctum', 'role:superadmin,staff'])->prefix('superadmin
     Route::delete('/ratings/{id}', [SuperadminController::class, 'deleteRating']);
 
     Route::get('/stories', [SuperadminController::class, 'stories']);
+    Route::get('/stories/{id}', [SuperadminController::class, 'showStory']);
     Route::post('/stories', [SuperadminController::class, 'storeStory']);
+    Route::put('/stories/{id}', [SuperadminController::class, 'updateStory']);
     Route::delete('/stories/{id}', [SuperadminController::class, 'deleteStory']);
 
     Route::get('/settings', [SuperadminController::class, 'settings']);
@@ -174,4 +184,12 @@ Route::middleware(['auth:sanctum', 'role:superadmin,staff'])->prefix('superadmin
     Route::get('/users', [SuperadminController::class, 'users']);
     Route::post('/users', [SuperadminController::class, 'storeUser']);
     Route::put('/users/{id}', [SuperadminController::class, 'updateUser']);
+    Route::delete('/users/{id}', [SuperadminController::class, 'deleteUser']);
+    Route::post('/business-accounts', [SuperadminController::class, 'createBusinessAccount']);
+
+    Route::get('/notification-management/rules', [NotificationManagementController::class, 'rules']);
+    Route::put('/notification-management/rules/{id}', [NotificationManagementController::class, 'updateRule']);
+    Route::get('/notification-management/logs', [NotificationManagementController::class, 'logs']);
+
+    Route::get('/analytics', [AnalyticsController::class, 'index']);
 });

@@ -26,6 +26,7 @@ use App\Services\SuperadminService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -650,6 +651,116 @@ class SuperadminController extends Controller
         return response()->json(['message' => 'User updated.', 'data' => $user->fresh('roles')]);
     }
 
+    public function deleteUser(Request $request, int $id): JsonResponse
+    {
+        $user = User::findOrFail($id);
+
+        if ($user->id === $request->user()->id) {
+            return response()->json(['message' => 'You cannot delete your own active account.'], 422);
+        }
+
+        // Revoke active tokens and soft-delete so all data created/modified by this user is preserved.
+        $user->tokens()->delete();
+        $user->update(['is_active' => false]);
+        $user->delete();
+
+        return response()->json([
+            'message' => 'User deleted. All data added or modified by this user has been preserved.',
+        ]);
+    }
+
+    public function createBusinessAccount(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            // Owner account details
+            'owner_name' => ['required', 'string', 'max:255'],
+            'owner_email' => ['required', 'email', 'unique:users,email'],
+            'owner_phone' => ['required', 'string', 'max:30', 'unique:users,phone'],
+            'password' => ['required', 'string', 'min:8'],
+            'mark_verified' => ['nullable', 'boolean'],
+            // Business details
+            'business_name' => ['required', 'string', 'max:255'],
+            'category_id' => ['nullable', 'integer', 'exists:categories,id'],
+            'description' => ['nullable', 'string'],
+            'business_phone' => ['nullable', 'string', 'max:30'],
+            'business_email' => ['nullable', 'email'],
+            'website' => ['nullable', 'string', 'max:255'],
+            'full_address' => ['required', 'string', 'max:500'],
+            'province_id' => ['nullable', 'integer'],
+            'province_name' => ['nullable', 'string'],
+            'district_id' => ['nullable', 'integer'],
+            'district_name' => ['nullable', 'string'],
+            'municipality_id' => ['nullable', 'integer'],
+            'municipality_name' => ['nullable', 'string'],
+            'pan_vat_number' => ['nullable', 'string', 'max:100'],
+            'registration_number' => ['nullable', 'string', 'max:100'],
+            'verification_status' => ['nullable', 'in:pending,ongoing,verified,rejected'],
+            'is_featured' => ['nullable', 'boolean'],
+            'logo' => ['nullable'],
+            'cover_image' => ['nullable'],
+        ]);
+
+        $logoPath = $request->file('logo') instanceof UploadedFile
+            ? '/storage/' . $request->file('logo')->store('businesses/logos', 'public')
+            : ($validated['logo'] ?? null);
+
+        $coverPath = $request->file('cover_image') instanceof UploadedFile
+            ? '/storage/' . $request->file('cover_image')->store('businesses/covers', 'public')
+            : ($validated['cover_image'] ?? null);
+
+        $result = DB::transaction(function () use ($validated, $logoPath, $coverPath, $request) {
+            $markVerified = $validated['mark_verified'] ?? true;
+
+            $user = User::create([
+                'name' => $validated['owner_name'],
+                'email' => $validated['owner_email'],
+                'phone' => $validated['owner_phone'],
+                'password' => $validated['password'],
+                'role' => 'business',
+                'email_verified_at' => $markVerified ? now() : null,
+                'phone_verified_at' => $markVerified ? now() : null,
+                'is_active' => true,
+            ]);
+
+            $status = $validated['verification_status'] ?? 'verified';
+
+            $business = Business::create([
+                'user_id' => $user->id,
+                'category_id' => $validated['category_id'] ?? null,
+                'name' => $validated['business_name'],
+                'slug' => Str::slug($validated['business_name']) . '-' . Str::lower(Str::random(5)),
+                'description' => $validated['description'] ?? null,
+                'phone' => $validated['business_phone'] ?? $validated['owner_phone'],
+                'email' => $validated['business_email'] ?? $validated['owner_email'],
+                'website' => $validated['website'] ?? null,
+                'full_address' => $validated['full_address'],
+                'province_id' => $validated['province_id'] ?? null,
+                'province_name' => $validated['province_name'] ?? null,
+                'district_id' => $validated['district_id'] ?? null,
+                'district_name' => $validated['district_name'] ?? null,
+                'municipality_id' => $validated['municipality_id'] ?? null,
+                'municipality_name' => $validated['municipality_name'] ?? null,
+                'pan_vat_number' => $validated['pan_vat_number'] ?? null,
+                'registration_number' => $validated['registration_number'] ?? null,
+                'logo' => $logoPath,
+                'cover_image' => $coverPath,
+                'verification_status' => $status,
+                'verified_at' => $status === 'verified' ? now() : null,
+                'verified_by' => $status === 'verified' ? $request->user()->id : null,
+                'is_claimed' => true,
+                'is_featured' => $validated['is_featured'] ?? false,
+                'is_active' => true,
+            ]);
+
+            return ['user' => $user, 'business' => $business];
+        });
+
+        return response()->json([
+            'message' => 'Business account and listing created successfully.',
+            'data' => $result,
+        ], 201);
+    }
+
     // --- FAQs (Reorderable) ---
     public function faqs(Request $request): JsonResponse
     {
@@ -801,6 +912,34 @@ class SuperadminController extends Controller
         ]);
 
         return response()->json(['message' => 'Story published.', 'data' => $story], 201);
+    }
+
+    public function showStory(int $id): JsonResponse
+    {
+        return response()->json([
+            'data' => BusinessStory::with('business:id,name,slug')->findOrFail($id),
+        ]);
+    }
+
+    public function updateStory(Request $request, int $id): JsonResponse
+    {
+        $story = BusinessStory::findOrFail($id);
+        $validated = $request->validate([
+            'business_id' => ['nullable', 'integer', 'exists:businesses,id'],
+            'title' => ['nullable', 'string', 'max:255'],
+            'video' => ['nullable', 'file', 'mimetypes:video/mp4,video/webm,video/quicktime', 'max:51200'],
+            'video_url' => ['nullable', 'string', 'max:500'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        if ($request->file('video') instanceof UploadedFile) {
+            $validated['video_url'] = '/storage/' . $request->file('video')->store('businesses/stories', 'public');
+        }
+        unset($validated['video']);
+
+        $story->update($validated);
+
+        return response()->json(['message' => 'Story updated.', 'data' => $story->fresh('business:id,name,slug')]);
     }
 
     public function deleteStory(int $id): JsonResponse

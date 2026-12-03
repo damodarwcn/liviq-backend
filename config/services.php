@@ -48,4 +48,13 @@ return [
         'redirect' => env('GOOGLE_REDIRECT_URL', 'http://localhost:3000/auth/google/callback'),
     ],
 
+    'google_places' => [
+        'key' => env('GOOGLE_PLACES_API_KEY'),
+    ],
+
+    'gemini' => [
+        'api_key' => env('GEMINI_API_KEY'),
+        'model' => env('GEMINI_MODEL', 'gemini-2.5-flash'),
+    ],
+
 ];

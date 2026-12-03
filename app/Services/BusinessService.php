@@ -340,7 +340,7 @@ class BusinessService
         return $report;
     }
 
-    public function claimBusiness(int $businessId, User $user, array $data): BusinessClaim
+    public function claimBusiness(int $businessId, ?User $user, array $data): BusinessClaim
     {
         /** @var Business $business */
         $business = $this->businessRepo->findOrFail($businessId);
@@ -351,11 +351,53 @@ class BusinessService
             ]);
         }
 
+        if (! $user) {
+            $email = $data['claimant_email'] ?? null;
+            $phone = $data['claimant_phone'] ?? null;
+
+            $user = User::query()
+                ->when($email, fn ($q) => $q->where('email', $email))
+                ->when(! $email && $phone, fn ($q) => $q->where('phone', $phone))
+                ->first();
+
+            if (! $user && $phone) {
+                $user = User::where('phone', $phone)->first();
+            }
+
+            if (! $user) {
+                $user = User::create([
+                    'name' => $data['claimant_name'],
+                    'email' => $data['claimant_email'],
+                    'phone' => $data['claimant_phone'],
+                    'password' => $data['password'] ?? Str::random(16),
+                    'role' => 'business',
+                    'is_active' => true,
+                ]);
+            }
+        }
+
+        $alreadyPending = BusinessClaim::where('business_id', $business->id)
+            ->where('user_id', $user->id)
+            ->where('status', 'pending')
+            ->exists();
+
+        if ($alreadyPending) {
+            throw ValidationException::withMessages([
+                'business' => ['You already have a pending claim request for this business.'],
+            ]);
+        }
+
         $proofPath = $this->storeFileIfUploaded($data['proof_document'] ?? null, 'businesses/claims');
 
         $claim = BusinessClaim::create([
             'business_id' => $business->id,
             'user_id' => $user->id,
+            'claimant_name' => $data['claimant_name'] ?? $user->name,
+            'claimant_email' => $data['claimant_email'] ?? $user->email,
+            'claimant_phone' => $data['claimant_phone'] ?? $user->phone,
+            'business_role' => $data['business_role'] ?? 'Owner',
+            'pan_vat_number' => $data['pan_vat_number'] ?? null,
+            'registration_number' => $data['registration_number'] ?? null,
             'status' => 'pending',
             'proof_document' => $proofPath ?? ($data['proof_document'] ?? null),
             'notes' => $data['notes'] ?? null,
@@ -363,10 +405,15 @@ class BusinessService
 
         $this->notificationService->notifySuperadmins(
             'business',
-            'business_claim_requested',
+            'claim_submitted',
             'New Business Claim Request',
-            "{$user->name} requested to claim {$business->name}.",
-            ['business_id' => $business->id, 'claim_id' => $claim->id]
+            "{$claim->claimant_name} requested to claim {$business->name}.",
+            [
+                'business_id' => $business->id,
+                'business_name' => $business->name,
+                'user_name' => $claim->claimant_name,
+                'claim_id' => $claim->id,
+            ]
         );
 
         return $claim;
@@ -388,32 +435,39 @@ class BusinessService
                 ->toArray();
         }
 
-        $response = Http::get('https://maps.googleapis.com/maps/api/place/textsearch/json', [
-            'query' => trim($query . ' ' . ($location ?? 'Nepal')),
-            'key' => $apiKey,
+        $client = (app()->isLocal() ? Http::withoutVerifying() : Http::timeout(10))
+            ->withHeaders([
+                'X-Goog-Api-Key' => $apiKey,
+                'X-Goog-FieldMask' => 'places.id,places.displayName,places.formattedAddress,places.location',
+            ]);
+
+        $response = $client->post('https://places.googleapis.com/v1/places:searchText', [
+            'textQuery' => trim($query . ' ' . ($location ?? 'Nepal')),
+            'pageSize' => 15,
         ]);
 
         if (! $response->ok()) {
             return [];
         }
 
-        $results = $response->json('results', []);
+        $results = $response->json('places', []);
         $synced = [];
 
         foreach (array_slice($results, 0, 15) as $place) {
-            $placeId = $place['place_id'] ?? null;
+            $placeId = $place['id'] ?? null;
             if (! $placeId) {
                 continue;
             }
 
+            $name = $place['displayName']['text'] ?? 'Unnamed Place';
             $business = Business::firstOrCreate(
                 ['place_id' => $placeId],
                 [
-                    'name' => $place['name'] ?? 'Unnamed Place',
-                    'slug' => Str::slug($place['name'] ?? 'place') . '-' . Str::lower(Str::random(5)),
-                    'full_address' => $place['formatted_address'] ?? null,
-                    'latitude' => $place['geometry']['location']['lat'] ?? null,
-                    'longitude' => $place['geometry']['location']['lng'] ?? null,
+                    'name' => $name,
+                    'slug' => Str::slug($name) . '-' . Str::lower(Str::random(5)),
+                    'full_address' => $place['formattedAddress'] ?? null,
+                    'latitude' => $place['location']['latitude'] ?? null,
+                    'longitude' => $place['location']['longitude'] ?? null,
                     'source' => 'places_api',
                     'is_claimed' => false,
                     'verification_status' => 'pending',
