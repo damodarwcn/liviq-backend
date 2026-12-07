@@ -14,15 +14,15 @@ return [
         'http://127.0.0.1:3000',
         'http://127.0.0.1:3001',
         'http://127.0.0.1:3002',
-        'https://prajwalwcn-liviqsuperadmin.vercel.app',
-        'https://liviq-business.netlify.app',
-        'https://liviq-agencies.vercel.app/'
+        'https://liviq-agencies.vercel.app',
+        'https://liviq-superadmin.vercel.app',
+        'https://liviq-business.vercel.app',
     ], array_map('trim', explode(',', (string) env('CORS_ALLOWED_ORIGINS', ''))))))),
 
     'allowed_origins_patterns' => [
         '#^https://.*\.vercel\.app$#',
     ],
- 
+
     'allowed_headers' => ['*'],
 
     'exposed_headers' => [],
