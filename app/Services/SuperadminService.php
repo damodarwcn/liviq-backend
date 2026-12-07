@@ -7,6 +7,10 @@ use App\Models\BusinessClaim;
 use App\Models\BusinessReport;
 use App\Models\Category;
 use App\Models\Permission;
+use App\Models\RealstateAccount;
+use App\Models\RealstateInquiry;
+use App\Models\RealstateProperty;
+use App\Models\RealstatePropertyType;
 use App\Models\Role;
 use App\Models\SiteVisit;
 use App\Models\User;
@@ -97,7 +101,21 @@ class SuperadminService
             ];
         }
 
-        // Other modules (realstate, sharing, living) are strictly isolated
+        if ($module === 'realstate') {
+            return [
+                'module' => 'realstate',
+                'total_accounts' => RealstateAccount::count(),
+                'pending_verifications' => RealstateAccount::where('verification_status', 'pending')->count(),
+                'verified_accounts' => RealstateAccount::where('verification_status', 'verified')->count(),
+                'total_properties' => RealstateProperty::count(),
+                'available_properties' => RealstateProperty::where('status', 'available')->count(),
+                'total_property_types' => RealstatePropertyType::count(),
+                'total_inquiries' => RealstateInquiry::count(),
+                'total_categories' => Category::where('module', 'realstate')->count(),
+            ];
+        }
+
+        // Other modules (sharing, living) are strictly isolated
         return [
             'module' => $module,
             'status' => 'isolated_module_ready',

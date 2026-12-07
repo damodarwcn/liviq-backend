@@ -3,6 +3,8 @@
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Business\BusinessDashboardController;
 use App\Http\Controllers\Api\V1\Business\PublicBusinessController;
+use App\Http\Controllers\Api\V1\Realstate\RealstateDashboardController;
+use App\Http\Controllers\Api\V1\Realstate\RealstatePublicController;
 use App\Http\Controllers\Api\V1\Shared\AddressController;
 use App\Http\Controllers\Api\V1\Shared\ChatbotController;
 use App\Http\Controllers\Api\V1\Shared\CmsController;
@@ -11,6 +13,7 @@ use App\Http\Controllers\Api\V1\Shared\SupportTicketController;
 use App\Http\Controllers\Api\V1\Superadmin\AnalyticsController;
 use App\Http\Controllers\Api\V1\Superadmin\GooglePlacesController;
 use App\Http\Controllers\Api\V1\Superadmin\NotificationManagementController;
+use App\Http\Controllers\Api\V1\Superadmin\RealstateSuperadminController;
 use App\Http\Controllers\Api\V1\Superadmin\SuperadminController;
 use Illuminate\Support\Facades\Route;
 
@@ -33,6 +36,7 @@ Route::prefix('auth')->group(function () {
         Route::post('/verify-email', [AuthController::class, 'verifyEmail']);
         Route::post('/verify-phone', [AuthController::class, 'verifyPhone']);
         Route::post('/resend-otp', [AuthController::class, 'resendOtp']);
+        Route::post('/realstate-onboarding', [AuthController::class, 'completeRealstateOnboarding']);
         Route::post('/logout', [AuthController::class, 'logout']);
     });
 });
@@ -184,6 +188,7 @@ Route::middleware(['auth:sanctum', 'role:superadmin,staff'])->prefix('superadmin
     Route::get('/users', [SuperadminController::class, 'users']);
     Route::post('/users', [SuperadminController::class, 'storeUser']);
     Route::put('/users/{id}', [SuperadminController::class, 'updateUser']);
+    Route::patch('/users/{id}/password', [SuperadminController::class, 'updateUserPassword']);
     Route::delete('/users/{id}', [SuperadminController::class, 'deleteUser']);
     Route::post('/business-accounts', [SuperadminController::class, 'createBusinessAccount']);
 
@@ -192,4 +197,64 @@ Route::middleware(['auth:sanctum', 'role:superadmin,staff'])->prefix('superadmin
     Route::get('/notification-management/logs', [NotificationManagementController::class, 'logs']);
 
     Route::get('/analytics', [AnalyticsController::class, 'index']);
+
+    // Superadmin Realstate Module Endpoints
+    Route::prefix('realstate')->group(function () {
+        Route::get('/accounts', [RealstateSuperadminController::class, 'accounts']);
+        Route::patch('/accounts/{id}/verification', [RealstateSuperadminController::class, 'updateAccountVerification']);
+
+        Route::get('/property-types', [RealstateSuperadminController::class, 'propertyTypes']);
+        Route::post('/property-types', [RealstateSuperadminController::class, 'storePropertyType']);
+        Route::put('/property-types/{id}', [RealstateSuperadminController::class, 'updatePropertyType']);
+        Route::delete('/property-types/{id}', [RealstateSuperadminController::class, 'deletePropertyType']);
+
+        Route::get('/properties', [RealstateSuperadminController::class, 'properties']);
+        Route::get('/properties/{id}', [RealstateSuperadminController::class, 'showProperty']);
+        Route::post('/properties', [RealstateSuperadminController::class, 'storePropertyOnBehalf']);
+        Route::patch('/properties/{id}', [RealstateSuperadminController::class, 'updateProperty']);
+        Route::delete('/properties/{id}', [RealstateSuperadminController::class, 'deleteProperty']);
+    });
+});
+
+// Realstate Public Endpoints
+Route::prefix('realstate')->group(function () {
+    Route::get('/property-types', [RealstatePublicController::class, 'propertyTypes']);
+    Route::get('/properties', [RealstatePublicController::class, 'properties']);
+    Route::get('/properties/{slug}', [RealstatePublicController::class, 'showProperty']);
+    Route::post('/properties/{id}/inquire', [RealstatePublicController::class, 'submitInquiry']);
+    Route::get('/partners', [RealstatePublicController::class, 'partners']);
+    Route::get('/partners/{slug}', [RealstatePublicController::class, 'showPartner']);
+
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::get('/favorites', [RealstatePublicController::class, 'favorites']);
+        Route::post('/properties/{id}/favorite', [RealstatePublicController::class, 'toggleFavorite']);
+    });
+});
+
+// Realstate Dashboard Endpoints (Agency, Builder, Developer, Agent, Superadmin)
+Route::middleware(['auth:sanctum', 'role:agency,builder,developer,agent,superadmin'])->prefix('realstate/dashboard')->group(function () {
+    Route::get('/overview', [RealstateDashboardController::class, 'overview']);
+    Route::get('/profile', [RealstateDashboardController::class, 'profile']);
+    Route::post('/profile', [RealstateDashboardController::class, 'updateProfile']);
+
+    Route::get('/properties', [RealstateDashboardController::class, 'properties']);
+    Route::get('/properties/{id}', [RealstateDashboardController::class, 'showProperty']);
+    Route::post('/properties', [RealstateDashboardController::class, 'storeProperty']);
+    Route::post('/properties/bulk', [RealstateDashboardController::class, 'bulkStoreProperties']);
+    Route::post('/properties/{id}', [RealstateDashboardController::class, 'updateProperty']);
+    Route::patch('/properties/{id}', [RealstateDashboardController::class, 'updateProperty']);
+    Route::delete('/properties/{id}', [RealstateDashboardController::class, 'deleteProperty']);
+
+    Route::get('/agents', [RealstateDashboardController::class, 'agents']);
+    Route::post('/agents', [RealstateDashboardController::class, 'storeAgent']);
+    Route::get('/agents/{agentId}/history', [RealstateDashboardController::class, 'agentHistory']);
+
+    Route::get('/messages', [RealstateDashboardController::class, 'messages']);
+    Route::post('/messages', [RealstateDashboardController::class, 'sendMessage']);
+
+    Route::get('/inquiries', [RealstateDashboardController::class, 'inquiries']);
+    Route::patch('/inquiries/{id}', [RealstateDashboardController::class, 'updateInquiry']);
+
+    Route::get('/notification-settings', [RealstateDashboardController::class, 'getNotificationSettings']);
+    Route::put('/notification-settings', [RealstateDashboardController::class, 'updateNotificationSettings']);
 });

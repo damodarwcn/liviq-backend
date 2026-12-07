@@ -12,10 +12,13 @@ class BusinessService extends Model
         'name',
         'slug',
         'description',
+        'price_type',
         'price',
+        'price_max',
         'price_unit',
         'duration_minutes',
         'image',
+        'metadata',
         'is_active',
         'sort_order',
     ];
@@ -24,7 +27,9 @@ class BusinessService extends Model
     {
         return [
             'price' => 'float',
+            'price_max' => 'float',
             'duration_minutes' => 'integer',
+            'metadata' => 'array',
             'is_active' => 'boolean',
             'sort_order' => 'integer',
         ];

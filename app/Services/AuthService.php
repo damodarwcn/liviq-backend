@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Business;
 use App\Models\BusinessNotificationSetting;
+use App\Models\RealstateAccount;
 use App\Models\User;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use Illuminate\Support\Facades\DB;
@@ -23,7 +24,7 @@ class AuthService
     public function register(array $data): array
     {
         return DB::transaction(function () use ($data) {
-            $role = in_array($data['role'] ?? 'user', ['user', 'business'], true)
+            $role = in_array($data['role'] ?? 'user', ['user', 'business', 'agency', 'builder', 'developer'], true)
                 ? $data['role']
                 : 'user';
 
@@ -69,17 +70,31 @@ class AuthService
                 );
             }
 
+            $realstateAccount = null;
+            if (in_array($role, ['agency', 'builder', 'developer'], true)) {
+                $realstateAccount = $this->createInitialRealstateAccount($user, $role, $data);
+
+                $this->notificationService->notifySuperadmins(
+                    'realstate',
+                    'realstate_account_registered',
+                    'New Real Estate ' . ucfirst($role) . ' Registered',
+                    "{$user->name} registered a new {$role} account ({$realstateAccount->company_name}).",
+                    ['user_id' => $user->id, 'account_id' => $realstateAccount->id]
+                );
+            }
+
             $token = $user->createToken('auth-token')->plainTextToken;
 
             return [
                 'user' => $user->fresh(),
                 'business' => $business,
+                'realstate_account' => $realstateAccount,
                 'token' => $token,
                 'redirect_panel' => $this->resolvePanel($user),
                 'verification' => [
                     'email_verified' => (bool) $user->email_verified_at,
                     'phone_verified' => (bool) $user->phone_verified_at,
-                    'phone_required' => $user->role === 'business',
+                    'phone_required' => in_array($user->role, ['business', 'agency', 'builder', 'developer'], true),
                     'dev_email_otp' => app()->environment(['local', 'testing']) ? $emailOtp : null,
                     'dev_phone_otp' => app()->environment(['local', 'testing']) ? $phoneOtp : null,
                 ],
@@ -131,7 +146,7 @@ class AuthService
 
             if (! $user) {
                 $isNew = true;
-                $role = in_array($data['role'] ?? 'user', ['user', 'business'], true)
+                $role = in_array($data['role'] ?? 'user', ['user', 'business', 'agency', 'builder', 'developer'], true)
                     ? $data['role']
                     : 'user';
 
@@ -178,6 +193,9 @@ class AuthService
             }
 
             $token = $user->createToken('auth-token')->plainTextToken;
+            $hasRealstateAccount = in_array($user->role, ['agency', 'builder', 'developer'], true)
+                ? RealstateAccount::where('user_id', $user->id)->exists()
+                : false;
 
             return [
                 'is_new_user' => $isNew,
@@ -186,10 +204,11 @@ class AuthService
                 'token' => $token,
                 'redirect_panel' => $this->resolvePanel($user),
                 'needs_business_onboarding' => $user->role === 'business' && $user->businesses()->count() === 0,
+                'needs_realstate_onboarding' => in_array($user->role, ['agency', 'builder', 'developer'], true) && ! $hasRealstateAccount,
                 'verification' => [
                     'email_verified' => (bool) $user->email_verified_at,
                     'phone_verified' => (bool) $user->phone_verified_at,
-                    'phone_required' => $user->role === 'business',
+                    'phone_required' => in_array($user->role, ['business', 'agency', 'builder', 'developer'], true),
                 ],
             ];
         });
@@ -274,8 +293,81 @@ class AuthService
         return match ($user->role) {
             'superadmin', 'staff' => 'superadmin',
             'business' => 'business',
+            'agency', 'builder', 'developer', 'agent' => 'realstate',
             default => 'user',
         };
+    }
+
+    protected function createInitialRealstateAccount(User $user, string $accountType, array $data): RealstateAccount
+    {
+        $companyName = $data['company_name'] ?? $data['business_name'] ?? ($user->name . ' ' . ucfirst($accountType));
+        $slug = Str::slug($companyName) . '-' . Str::lower(Str::random(5));
+
+        $upload = function (string $key, string $dir) use ($data) {
+            $val = $data[$key] ?? null;
+            if ($val instanceof \Illuminate\Http\UploadedFile) {
+                return '/storage/' . $val->store($dir, 'public');
+            }
+            return is_string($val) ? $val : null;
+        };
+
+        return RealstateAccount::create([
+            'user_id' => $user->id,
+            'account_type' => $accountType,
+            'company_name' => $companyName,
+            'slug' => $slug,
+            'email' => $user->email,
+            'phone' => $user->phone ?? '',
+            'owner_name' => $data['owner_name'] ?? $user->name,
+            'owner_phone' => $data['owner_phone'] ?? $user->phone,
+            'owner_email' => $data['owner_email'] ?? $user->email,
+            'owner_citizenship_number' => $data['owner_citizenship_number'] ?? null,
+            'registration_number' => $data['registration_number'] ?? null,
+            'pan_vat_number' => $data['pan_vat_number'] ?? null,
+            'logo' => $upload('logo', 'realstate/logos'),
+            'registration_certificate' => $upload('registration_certificate', 'realstate/docs'),
+            'pan_vat_photo' => $upload('pan_vat_photo', 'realstate/docs'),
+            'owner_id_photo' => $upload('owner_id_photo', 'realstate/docs'),
+            'owner_photo' => $upload('owner_photo', 'realstate/docs'),
+            'province_id' => $data['province_id'] ?? null,
+            'province_name' => $data['province_name'] ?? null,
+            'district_id' => $data['district_id'] ?? null,
+            'district_name' => $data['district_name'] ?? null,
+            'municipality_id' => $data['municipality_id'] ?? null,
+            'municipality_name' => $data['municipality_name'] ?? null,
+            'full_address' => $data['full_address'] ?? ($data['address'] ?? null),
+            'verification_status' => 'pending',
+            'is_active' => true,
+        ]);
+    }
+
+    public function completeRealstateOnboarding(User $user, array $data): array
+    {
+        return DB::transaction(function () use ($user, $data) {
+            $phoneOtp = (string) random_int(100000, 999999);
+
+            $user->update([
+                'role' => $data['role'],
+                'phone' => $data['phone'],
+                'phone_otp' => $phoneOtp,
+                'otp_expires_at' => now()->addMinutes(30),
+            ]);
+
+            $this->smsService->sendOtp($data['phone'], $phoneOtp);
+
+            $account = null;
+            if (in_array($data['role'], ['agency', 'builder', 'developer'], true)) {
+                $existing = RealstateAccount::where('user_id', $user->id)->first();
+                $account = $existing ?: $this->createInitialRealstateAccount($user, $data['role'], $data);
+            }
+
+            return [
+                'user' => $user->fresh(),
+                'realstate_account' => $account,
+                'redirect_panel' => $this->resolvePanel($user->fresh()),
+                'dev_phone_otp' => app()->environment(['local', 'testing']) ? $phoneOtp : null,
+            ];
+        });
     }
 
     protected function createInitialBusiness(User $user, array $data): Business

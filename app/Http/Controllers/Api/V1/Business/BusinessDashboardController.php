@@ -146,14 +146,32 @@ class BusinessDashboardController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
+            'price_type' => ['nullable', 'in:fixed,range,negotiable'],
             'price' => ['nullable', 'numeric', 'min:0'],
-            'price_unit' => ['nullable', 'string', 'max:30'],
+            'price_max' => ['nullable', 'numeric', 'min:0'],
+            'price_unit' => ['nullable', 'string', 'max:40'],
             'duration_minutes' => ['nullable', 'integer', 'min:1'],
-            'image' => ['nullable'],
+            'image' => ['nullable', 'file', 'image', 'max:5120'],
+            'metadata' => ['nullable'],
             'is_active' => ['nullable', 'boolean'],
         ], [
             'price.min' => 'Service price cannot be negative.',
+            'price_max.min' => 'Maximum price cannot be negative.',
         ]);
+
+        if (
+            ($validated['price_type'] ?? 'fixed') === 'range' &&
+            isset($validated['price'], $validated['price_max']) &&
+            (float) $validated['price_max'] < (float) $validated['price']
+        ) {
+            return response()->json([
+                'message' => 'Maximum price must be greater than or equal to minimum price.',
+            ], 422);
+        }
+
+        if (isset($validated['metadata']) && is_string($validated['metadata'])) {
+            $validated['metadata'] = json_decode($validated['metadata'], true) ?: [];
+        }
 
         $service = $this->businessService->addService($request->user(), $id, $validated);
 

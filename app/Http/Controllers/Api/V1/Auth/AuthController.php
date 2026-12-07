@@ -25,9 +25,20 @@ class AuthController extends Controller
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'phone' => ['nullable', 'string', 'max:30', 'unique:users,phone'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
-            'role' => ['required', 'in:user,business'],
-            // Optional step fields for business registration
+            'role' => ['required', 'in:user,business,agency,builder,developer'],
+            // Optional step fields for business / realstate registration
             'business_name' => ['nullable', 'string', 'max:255'],
+            'company_name' => ['nullable', 'string', 'max:255'],
+            'owner_name' => ['nullable', 'string', 'max:255'],
+            'owner_phone' => ['nullable', 'string', 'max:30'],
+            'owner_email' => ['nullable', 'email', 'max:255'],
+            'owner_citizenship_number' => ['nullable', 'string', 'max:80'],
+            'registration_number' => ['nullable', 'string', 'max:80'],
+            'pan_vat_number' => ['nullable', 'string', 'max:80'],
+            'registration_certificate' => ['nullable'],
+            'pan_vat_photo' => ['nullable'],
+            'owner_id_photo' => ['nullable'],
+            'owner_photo' => ['nullable'],
             'address' => ['nullable', 'string', 'max:500'],
             'full_address' => ['nullable', 'string', 'max:500'],
             'province_id' => ['nullable', 'integer'],
@@ -41,10 +52,10 @@ class AuthController extends Controller
             'logo' => ['nullable'],
         ]);
 
-        if ($validated['role'] === 'business' && empty($validated['phone'])) {
+        if (in_array($validated['role'], ['business', 'agency', 'builder', 'developer'], true) && empty($validated['phone'])) {
             return response()->json([
-                'message' => 'Phone number is required for business registration.',
-                'errors' => ['phone' => ['Phone number is required for business accounts.']],
+                'message' => 'Phone number is required for company/business registration.',
+                'errors' => ['phone' => ['Phone number is required for this account type.']],
             ], 422);
         }
 
@@ -83,7 +94,7 @@ class AuthController extends Controller
             ], 422);
         }
 
-        $role = in_array($request->query('role', 'business'), ['user', 'business'], true)
+        $role = in_array($request->query('role', 'business'), ['user', 'business', 'agency', 'builder', 'developer'], true)
             ? $request->query('role', 'business')
             : 'business';
 
@@ -176,7 +187,7 @@ class AuthController extends Controller
             'email' => ['required', 'email'],
             'name' => ['required', 'string', 'max:255'],
             'avatar' => ['nullable', 'string'],
-            'role' => ['nullable', 'in:user,business'],
+            'role' => ['nullable', 'in:user,business,agency,builder,developer'],
             'phone' => ['nullable', 'string', 'max:30'],
             'business_name' => ['nullable', 'string', 'max:255'],
             'full_address' => ['nullable', 'string', 'max:500'],
@@ -280,5 +291,37 @@ class AuthController extends Controller
         $request->user()->currentAccessToken()?->delete();
 
         return response()->json(['message' => 'Logged out successfully.']);
+    }
+
+    public function completeRealstateOnboarding(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'role' => ['required', 'in:user,agency,builder,developer'],
+            'phone' => ['required', 'string', 'max:30'],
+            'company_name' => ['required_unless:role,user', 'nullable', 'string', 'max:255'],
+            'owner_name' => ['nullable', 'string', 'max:255'],
+            'owner_phone' => ['nullable', 'string', 'max:30'],
+            'owner_email' => ['nullable', 'email', 'max:255'],
+            'owner_citizenship_number' => ['nullable', 'string', 'max:80'],
+            'registration_number' => ['nullable', 'string', 'max:80'],
+            'pan_vat_number' => ['nullable', 'string', 'max:80'],
+            'full_address' => ['nullable', 'string', 'max:500'],
+            'province_id' => ['nullable', 'integer'],
+            'province_name' => ['nullable', 'string'],
+            'district_id' => ['nullable', 'integer'],
+            'district_name' => ['nullable', 'string'],
+            'municipality_id' => ['nullable', 'integer'],
+            'municipality_name' => ['nullable', 'string'],
+            'registration_certificate' => ['nullable'],
+            'pan_vat_photo' => ['nullable'],
+            'owner_id_photo' => ['nullable'],
+        ]);
+
+        $result = $this->authService->completeRealstateOnboarding($request->user(), $validated);
+
+        return response()->json([
+            'message' => 'Profile saved. Please verify your phone number with OTP.',
+            'data' => $result,
+        ]);
     }
 }

@@ -221,5 +221,7 @@ class DatabaseSeeder extends Seeder
                 'published_at' => now(),
             ]
         );
+
+        $this->call(RealstateFooterSeeder::class);
     }
 }

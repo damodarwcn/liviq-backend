@@ -587,8 +587,15 @@ class SuperadminController extends Controller
         }
 
         if ($group === 'external') {
+            $module = $request->query('module', 'business');
+            $allowedRoles = match ($module) {
+                'realstate' => ['agency', 'builder', 'developer', 'agent'],
+                'business' => ['business', 'user'],
+                default => ['user'],
+            };
+
             $users = User::with('roles')
-                ->whereIn('role', ['business', 'user'])
+                ->whereIn('role', $allowedRoles)
                 ->when($filters['search'] ?? null, function ($q, $s) {
                     $q->where(fn ($sub) => $sub->where('name', 'like', "%{$s}%")->orWhere('email', 'like', "%{$s}%"));
                 })
@@ -637,11 +644,16 @@ class SuperadminController extends Controller
         $user = User::findOrFail($id);
         $validated = $request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
-            'role' => ['sometimes', 'in:user,business,staff,superadmin'],
+            'role' => ['sometimes', 'in:user,business,staff,superadmin,agency,builder,developer,agent'],
             'is_active' => ['sometimes', 'boolean'],
             'role_ids' => ['nullable', 'array'],
             'role_ids.*' => ['integer', 'exists:roles,id'],
+            'password' => ['nullable', 'string', 'min:8'],
         ]);
+
+        if (empty($validated['password'])) {
+            unset($validated['password']);
+        }
 
         $user->update($validated);
         if (isset($validated['role_ids'])) {
@@ -649,6 +661,18 @@ class SuperadminController extends Controller
         }
 
         return response()->json(['message' => 'User updated.', 'data' => $user->fresh('roles')]);
+    }
+
+    public function updateUserPassword(Request $request, int $id): JsonResponse
+    {
+        $user = User::findOrFail($id);
+        $validated = $request->validate([
+            'password' => ['required', 'string', 'min:8'],
+        ]);
+
+        $user->update(['password' => $validated['password']]);
+
+        return response()->json(['message' => 'Password updated successfully.']);
     }
 
     public function deleteUser(Request $request, int $id): JsonResponse
@@ -976,6 +1000,8 @@ class SuperadminController extends Controller
             'linkedin_url',
             'youtube_url',
             'hero_image',
+            'hero_video',
+            'hero_media_type',
             'site_logo',
             'site_favicon',
         ];
